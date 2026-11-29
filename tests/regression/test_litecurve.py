@@ -185,7 +185,8 @@ class TestFromKplrPdcsap:
                     continue
                 data = hdul["LIGHTCURVE"].data
                 good = lk.KeplerQualityFlags.create_quality_mask(
-                    data["SAP_QUALITY"], bitmask="default"
+                    data["SAP_QUALITY"],
+                    bitmask=lk.KeplerQualityFlags.DEFAULT_BITMASK | 128,
                 )
                 flagged.append(data["CADENCENO"][~good])
         flagged = np.concatenate(flagged)
