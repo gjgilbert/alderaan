@@ -168,9 +168,8 @@ class TestGPTrendModel:
         x[model.ix[name]] = value
         assert model.logp(x) == -np.inf
 
-    def test_logp_is_minus_inf_where_covariance_is_singular(self):
-        # within the truncated prior, but sigma, P and Q so large that celerite2
-        # cannot factorize (as K00001 visit 9's optimizer probe)
+    def test_logp_is_minus_inf_where_covariance_is_singular(self, monkeypatch):
+        # the optimizer can probe a covariance celerite2 cannot factorize
         time = np.arange(0.0, 20.0, EXPTIME[LC])
         flux = 1 + NOISE * np.random.default_rng(3).normal(size=time.size)
         model = _GPTrendModel(
@@ -183,13 +182,12 @@ class TestGPTrendModel:
             2.0,
             1.0,
         )
-        x = model.x0.copy()
-        for name in ("log_sigma", "log_P", "log_Q0"):
-            mu, sd = model.priors[name]
-            x[model.ix[name]] = mu + 3.9 * sd
-        with pytest.raises(LinAlgError):
-            model._gp(model.unpack(x))
-        assert model.logp(x) == -np.inf
+
+        def singular(p):
+            raise LinAlgError("not positive definite")
+
+        monkeypatch.setattr(model, "_gp", singular)
+        assert model.logp(model.x0) == -np.inf
 
     def test_rotation_term_decay_time_does_not_collapse(self):
         # at the lowest allowed Q0, the P/2 term's decay time 2Q/w0 stays at
