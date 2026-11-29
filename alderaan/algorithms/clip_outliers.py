@@ -148,7 +148,8 @@ class ClipOutliers(BaseAlg):
 
         Both methods clip at 5 x max(1, beta). 'local_trend' measures beta on
         the raw flux of each visit (see _beta) and writes the star value, the
-        3-sigma (MAD) clipped mean over visits, to meta CLBETA
+        3-sigma (MAD) clipped mean over visits, to meta CLBETA. A visit that
+        would lose more than 0.5% of its cadences is not clipped, with a warning
         """
         if method not in ("local_trend", "transit_model"):
             raise ValueError(
@@ -245,6 +246,17 @@ class ClipOutliers(BaseAlg):
 
             npts = int(np.sum(use))
             nrej = npts - int(np.sum(keep[use]))
+            if nrej > 0.005 * npts:
+                logger.warning(
+                    "visit %d: %d of %d cadences (> 0.5%%) flagged as outliers; "
+                    "clipping skipped (%s)",
+                    v,
+                    nrej,
+                    npts,
+                    method,
+                )
+                keep[use] = True
+                nrej = 0
             n = [int(np.sum(reg == k)) for k in (FAR, NEAR, IN)]
             nr = [int(np.sum((reg == k) & ~keep[use])) for k in (FAR, NEAR, IN)]
             logger.info(
@@ -261,14 +273,6 @@ class ClipOutliers(BaseAlg):
                 n[2],
                 method,
             )
-            if nrej > 0.01 * npts:
-                logger.warning(
-                    "visit %d: %d of %d cadences (> 1%%) rejected as outliers (%s)",
-                    v,
-                    nrej,
-                    npts,
-                    method,
-                )
 
         lc.select(keep)
 

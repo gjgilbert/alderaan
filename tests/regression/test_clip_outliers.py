@@ -74,10 +74,11 @@ def _clip(star, planets, lc, method):
 
 @pytest.mark.parametrize("method", ["local_trend", "transit_model"])
 def test_removes_far_outliers_and_keeps_transits(method):
+    # 2 per visit (0.14%), under the 0.5% skip limit
     star, planets, lc = _system()
     in_t, near, far = _regions(planets, lc)
-    bad = _pick(far, 20)
-    lc.flux[bad] += 30 * NOISE * np.where(np.arange(20) % 2 == 0, 1, -1)
+    bad = np.concatenate([_pick(far & (lc.visit == v), 2) for v in (1, 2)])
+    lc.flux[bad] += 30 * NOISE * np.array([1, -1, 1, -1])
 
     lc_out = _clip(star, planets, lc, method)
 
@@ -87,6 +88,20 @@ def test_removes_far_outliers_and_keeps_transits(method):
     # kept cadences are unchanged
     np.testing.assert_array_equal(lc_out.flux, lc.flux[lc_out.cadno])
     np.testing.assert_array_equal(lc_out.visit, lc.visit[lc_out.cadno])
+
+
+@pytest.mark.parametrize("method", ["local_trend", "transit_model"])
+def test_visit_over_limit_is_not_clipped(method, caplog):
+    # 20 outliers (1.4%) in visit 1, over the 0.5% skip limit
+    star, planets, lc = _system()
+    _, _, far = _regions(planets, lc)
+    bad = _pick(far & (lc.visit == 1), 20)
+    lc.flux[bad] += 30 * NOISE
+
+    lc_out = _clip(star, planets, lc, method)
+
+    assert np.all(np.isin(lc.cadno[lc.visit == 1], lc_out.cadno))
+    assert "visit 1" in caplog.text and "clipping skipped" in caplog.text
 
 
 def test_rejects_unknown_method():
