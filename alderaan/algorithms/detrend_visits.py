@@ -73,14 +73,18 @@ class _GPTrendModel:
         self.min_period = min_period
         self.n_seg = len(seg_t0)
 
-        # Normal priors (mu, sigma), from out-of-transit cadences only; widths are
-        # weakly informative, except log_P, kept near the vetted ACF period
+        # Normal priors (mu, sigma), from out-of-transit cadences only. A wide
+        # log_P lets RotationTerm fits split between P and 2P; a wide log_Q0
+        # allows near-sinusoids (q >> 1) that ring across the transit mask.
         flux_oot = flux[oot]
         approx_mean = [np.mean(flux[oot & (seg_id == i)]) for i in range(self.n_seg)]
         self.priors = {
             "log_sigma": (np.log(mad_std(flux_oot)), 5.0),
-            "log_P": (np.log(nominal_period - min_period), 2.0),
-            "log_Q0": (0.0, 5.0),
+            "log_P": (
+                np.log(nominal_period - min_period),
+                0.25 if self.rotation else 0.5,
+            ),
+            "log_Q0": (0.0, 1.5),
         }
         if self.rotation:
             self.priors["log_dQ"] = (0.0, 5.0)
