@@ -67,15 +67,18 @@ def _pick(mask, n, seed=1):
 
 
 def _clip(star, planets, lc, method):
-    return ClipOutliers(star, planets, lc).perform(method=method, raw_litecurve=lc)[1]
+    if method == "transit_model":
+        lc.meta["CLBETA"] = (1.0, "white noise")
+    return ClipOutliers(star, planets, lc).perform(method=method)[1]
 
 
 @pytest.mark.parametrize("method", ["local_trend", "transit_model"])
 def test_removes_far_outliers_and_keeps_transits(method):
+    # 2 per visit (0.14%), under the 0.5% skip limit
     star, planets, lc = _system()
     in_t, near, far = _regions(planets, lc)
-    bad = _pick(far, 20)
-    lc.flux[bad] += 30 * NOISE * np.where(np.arange(20) % 2 == 0, 1, -1)
+    bad = np.concatenate([_pick(far & (lc.visit == v), 2) for v in (1, 2)])
+    lc.flux[bad] += 30 * NOISE * np.array([1, -1, 1, -1])
 
     lc_out = _clip(star, planets, lc, method)
 
@@ -87,39 +90,56 @@ def test_removes_far_outliers_and_keeps_transits(method):
     np.testing.assert_array_equal(lc_out.visit, lc.visit[lc_out.cadno])
 
 
+@pytest.mark.parametrize("method", ["local_trend", "transit_model"])
+def test_visit_over_limit_is_not_clipped(method, caplog):
+    # 20 outliers (1.4%) in visit 1, over the 0.5% skip limit
+    star, planets, lc = _system()
+    _, _, far = _regions(planets, lc)
+    bad = _pick(far & (lc.visit == 1), 20)
+    lc.flux[bad] += 30 * NOISE
+
+    lc_out = _clip(star, planets, lc, method)
+
+    assert np.all(np.isin(lc.cadno[lc.visit == 1], lc_out.cadno))
+    assert "visit 1" in caplog.text and "clipping skipped" in caplog.text
+
+
 def test_rejects_unknown_method():
     star, planets, lc = _system()
     with pytest.raises(ValueError, match="method"):
         ClipOutliers(star, planets, lc).perform(method="median")
 
 
-def test_transit_model_requires_raw_litecurve():
+def test_transit_model_requires_clbeta():
     star, planets, lc = _system()
-    with pytest.raises(ValueError, match="raw_litecurve"):
+    with pytest.raises(ValueError, match="CLBETA"):
         ClipOutliers(star, planets, lc).perform(method="transit_model")
 
 
-class TestSigmaThreshold:
-    def _sigma(self, flux, lc):
+def test_local_trend_writes_clbeta():
+    star, planets, lc = _system()
+    lc_out = ClipOutliers(star, planets, lc).perform(method="local_trend")[1]
+    assert 0.8 < lc_out.meta["CLBETA"] < 1.3
+
+
+class TestBeta:
+    def _beta(self, flux, lc):
         u = lc.visit == 1
         mask = np.zeros(np.sum(u), dtype=bool)
-        return ClipOutliers._sigma_threshold(lc.time[u], flux[u], mask, EXP_LC)
+        return ClipOutliers._beta(lc.time[u], flux[u], mask, EXP_LC)
 
-    def test_white_noise_is_near_5(self):
+    def test_white_noise_is_near_1(self):
         rng = np.random.default_rng(3)
         _, _, lc = _system()
-        sigma, beta = self._sigma(1 + rng.normal(0, NOISE, len(lc.time)), lc)
+        beta = self._beta(1 + rng.normal(0, NOISE, len(lc.time)), lc)
         assert 0.8 < beta < 1.3
-        assert 5.0 <= sigma < 6.5
 
-    def test_coherent_variability_raises_sigma(self):
+    def test_coherent_variability_raises_beta(self):
         # variability on the kernel timescale: beta >> 1
         rng = np.random.default_rng(3)
         _, _, lc = _system()
         flux = 1 + 20 * NOISE * np.sin(2 * np.pi * lc.time / 0.5)
-        sigma, beta = self._sigma(flux + rng.normal(0, NOISE, len(flux)), lc)
-        assert beta > 2
-        assert sigma == pytest.approx(5 * beta)
+        assert self._beta(flux + rng.normal(0, NOISE, len(flux)), lc) > 2
 
 
 class TestLocalTrend:
@@ -177,6 +197,12 @@ class TestTransitModel:
         assert lc.cadno[up] not in lc_out.cadno
         assert lc.cadno[down] not in lc_out.cadno
         assert np.isin(lc.cadno[in_t], lc_out.cadno).sum() == in_t.sum() - 2
+
+    def test_writes_noise_ratios(self):
+        star, planets, lc = _system()
+        lc_out = _clip(star, planets, lc, "transit_model")
+        assert 0.8 < lc_out.meta["CLRNEAR"] < 1.2
+        assert 0.8 < lc_out.meta["CLRIN"] < 1.2
 
     def test_each_region_uses_its_own_noise(self):
         # detrending noise 4 x higher near transit: near is not over-clipped,

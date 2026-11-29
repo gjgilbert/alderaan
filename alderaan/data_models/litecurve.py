@@ -114,8 +114,9 @@ class LiteCurve:
         """
         Load Kepler PDCSAP lightcurves from pre-downloaded MAST fits files
 
-        Removes NaNs, cadences flagged by the Kepler pipeline (default bitmask)
-        and files whose TARGETID is not kic_id, and normalizes each quarter.
+        Removes NaNs, cadences flagged by the Kepler pipeline (lightkurve default
+        bitmask plus bit 128, cosmic ray in optimal aperture) and files whose
+        TARGETID is not kic_id, and normalizes each quarter.
 
         Parameters
         ----------
@@ -155,12 +156,18 @@ class LiteCurve:
             header = fits.getheader(mf)
             if header["OBSMODE"] == obsmode and np.isin(header["QUARTER"], visits):
                 # read from an open HDUList; lk.read(path) leaves the file open.
-                # lightkurve drops Kepler-flagged cadences (default bitmask)
+                # lightkurve drops Kepler-flagged cadences: default bitmask plus
+                # bit 128 (cosmic ray in optimal aperture), which leaves artifacts
                 with fits.open(mf) as hdul:
-                    lkc = lk.KeplerLightCurve.read(hdul, format="kepler")
+                    lkc = lk.KeplerLightCurve.read(
+                        hdul,
+                        format="kepler",
+                        quality_bitmask=lk.KeplerQualityFlags.DEFAULT_BITMASK
+                        | lk.KeplerQualityFlags.ApertureCosmic,
+                    )
                     logger.info(
                         "Q%d: removed %d of %d cadences with Kepler quality flags "
-                        "(default bitmask)",
+                        "(default bitmask + 128)",
                         header["QUARTER"],
                         len(hdul[1].data) - len(lkc.time),
                         len(hdul[1].data),
