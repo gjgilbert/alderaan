@@ -215,7 +215,7 @@ def _run(target, run_id, input_dir, output_dir, catalog, visits):
     # final fit: clip and detrend mask from the fitted model and final times;
     # re-flag so the sampler's flags are judged on the photometry it fits
     planets, litecurve = ClipOutliers(star, planets, litecurve).perform(
-        method="transit_model", raw_litecurve=raw_litecurve
+        method="transit_model"
     )
     litecurve.reset(raw_litecurve)
     planets, litecurve = DetrendVisits(star, planets, litecurve).perform(
